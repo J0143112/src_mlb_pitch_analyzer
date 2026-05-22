@@ -1,0 +1,81 @@
+# ---------------------------------------------------------------------------
+# ci.yml — MLB Pitch Analyzer CI パイプライン
+#
+# トリガー:
+#   - main ブランチへの Pull Request 作成・更新時
+#   - main ブランチへの直接 push 時（マージ後の確認用）
+#
+# SUP8対応: SWE.4（ユニットテスト）+ SWE.5（静的解析）
+# ---------------------------------------------------------------------------
+
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    name: Lint & Test (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      matrix:
+        python-version: ["3.11"]
+
+    steps:
+      # ----------------------------------------------------------------
+      # 1. ソースコード取得（Git LFS含む）
+      # ----------------------------------------------------------------
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          lfs: true            # test/fixtures/*.csv を LFS から取得
+
+      # ----------------------------------------------------------------
+      # 2. Python セットアップ & 依存関係インストール
+      # ----------------------------------------------------------------
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install ruff pytest pytest-cov
+
+      # ----------------------------------------------------------------
+      # 3. 静的解析 (ruff)
+      #    SUP8 SWE.5: コーディング規約チェック
+      # ----------------------------------------------------------------
+      - name: Lint (ruff)
+        run: ruff check src/ test/
+
+      # ----------------------------------------------------------------
+      # 4. ユニットテスト + カバレッジ計測
+      #    SUP8 SWE.4: テスト実施・NFR-002（カバレッジ ≥ 80%）
+      # ----------------------------------------------------------------
+      - name: Run tests with coverage
+        run: |
+          pytest test/unittest/ \
+            --cov=src \
+            --cov-report=term-missing \
+            --cov-report=xml:coverage.xml \
+            --cov-fail-under=80 \
+            -v
+
+      # ----------------------------------------------------------------
+      # 5. カバレッジレポートをアーティファクトとして保存
+      # ----------------------------------------------------------------
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-report-py${{ matrix.python-version }}
+          path: coverage.xml
+          retention-days: 30
